@@ -1,13 +1,18 @@
-FROM node:14
+FROM python:3.11-slim
 
-WORKDIR /usr/src/app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
 
-COPY package*.json ./
+WORKDIR /app
 
-RUN npm install
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt \
+    && useradd --create-home --shell /usr/sbin/nologin app
 
-COPY . .
+COPY --chown=app:app server.py ./
+COPY --chown=app:app templates ./templates
+USER app
 
 EXPOSE 5000
 
-CMD ["node", "server.js"]
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "server:app"]
