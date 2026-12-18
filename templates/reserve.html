@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>سیستم نوبت‌دهی پزشکی</title>
+    <meta name="description" content="انتخاب تخصص، پزشک و زمان مراجعه در سامانه نوبت‌دهی پزشکی">
+    <meta name="theme-color" content="#5D5CDE">
+    <title>سامانه نوبت‌دهی پزشکی</title>
     <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.2.1/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;700&display=swap" rel="stylesheet">
@@ -263,6 +265,20 @@
         .calendar-day.disabled {
             opacity: 0.3;
             cursor: not-allowed;
+        }
+
+        .specialty-card:focus-visible, .doctor-card:focus-visible, .time-slot:focus-visible {
+            outline: 3px solid var(--primary);
+            outline-offset: 3px;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                scroll-behavior: auto !important;
+                transition-duration: 0.01ms !important;
+            }
         }
     </style>
 </head>
@@ -585,7 +601,7 @@
     </div>
 
     <!-- Notification Container -->
-    <div id="notification-container" class="fixed top-6 left-1/2 transform -translate-x-1/2 z-50 flex flex-col items-center space-y-2 pointer-events-none">
+    <div id="notification-container" role="status" aria-live="polite" class="fixed top-6 left-1/2 transform -translate-x-1/2 z-50 flex flex-col items-center space-y-2 pointer-events-none">
         <!-- Notifications will be added here dynamically -->
     </div>
 
@@ -707,8 +723,14 @@
             "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"
         ];
 
-        // Current date for the calendar
-        let currentDate = new Date();
+        const persianDateFormatter = new Intl.DateTimeFormat('en-US-u-ca-persian', {
+            year: 'numeric',
+            month: 'numeric',
+            day: 'numeric',
+            numberingSystem: 'latn',
+            timeZone: 'UTC'
+        });
+        let currentCalendarDate = getTodayPersianDate();
         
         // Available times
         const availableTimes = ["09:00", "09:30", "10:00", "10:30", "11:00", "11:30", 
@@ -734,7 +756,10 @@
         const nextMonthButton = document.getElementById('next-month');
         const timeSlots = document.getElementById('time-slots');
         const submitButton = document.getElementById('submit-appointment');
+        const submitButtonContent = submitButton.innerHTML;
         const newAppointmentButton = document.getElementById('new-appointment');
+        let availabilityController = null;
+        let availabilityRequestId = 0;
 
         // Event Listeners
         document.addEventListener('DOMContentLoaded', () => {
@@ -743,8 +768,17 @@
             
             // Specialty card selection
             specialtyCards.forEach(card => {
+                card.setAttribute('role', 'button');
+                card.setAttribute('tabindex', '0');
+                card.setAttribute('aria-pressed', 'false');
                 card.addEventListener('click', () => {
                     selectSpecialty(card);
+                });
+                card.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        selectSpecialty(card);
+                    }
                 });
             });
             
@@ -831,10 +865,12 @@
             // Remove selection from all cards
             specialtyCards.forEach(card => {
                 card.classList.remove('selected');
+                card.setAttribute('aria-pressed', 'false');
             });
             
             // Add selection to the clicked card
             selectedCard.classList.add('selected');
+            selectedCard.setAttribute('aria-pressed', 'true');
             
             // Update form data
             formData.specialty = selectedCard.dataset.specialty;
@@ -856,6 +892,9 @@
                 const doctorCard = document.createElement('div');
                 doctorCard.className = 'doctor-card rounded-xl overflow-hidden shadow-md';
                 doctorCard.dataset.doctorId = doctor.id;
+                doctorCard.setAttribute('role', 'button');
+                doctorCard.setAttribute('tabindex', '0');
+                doctorCard.setAttribute('aria-pressed', 'false');
                 
                 doctorCard.innerHTML = `
                     <div class="flex items-center">
@@ -872,6 +911,12 @@
                 doctorCard.addEventListener('click', () => {
                     selectDoctor(doctorCard, doctor);
                 });
+                doctorCard.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        selectDoctor(doctorCard, doctor);
+                    }
+                });
                 
                 doctorsContainer.appendChild(doctorCard);
             });
@@ -879,13 +924,21 @@
 
         // Select a doctor
         function selectDoctor(selectedCard, doctor) {
+            if (availabilityController) {
+                availabilityController.abort();
+                availabilityController = null;
+                availabilityRequestId++;
+            }
+
             // Remove selection from all cards
             document.querySelectorAll('.doctor-card').forEach(card => {
                 card.classList.remove('selected');
+                card.setAttribute('aria-pressed', 'false');
             });
             
             // Add selection to the clicked card
             selectedCard.classList.add('selected');
+            selectedCard.setAttribute('aria-pressed', 'true');
             
             // Update form data
             formData.doctor_id = doctor.id;
@@ -897,6 +950,7 @@
             // Reset appointment date and time
             formData.appointment_date = null;
             formData.appointment_time = null;
+            nextButtons[2].disabled = true;
             
             // Reset time slots
             timeSlots.innerHTML = '<p class="text-center col-span-3">لطفا ابتدا یک تاریخ انتخاب کنید</p>';
@@ -964,63 +1018,42 @@
 
         // Update the calendar
         function updateCalendar() {
-            // Set the current month header
-            const persianMonth = persianMonths[currentDate.getMonth()];
-            const year = currentDate.getFullYear();
-            currentMonthElement.textContent = `${persianMonth} ${year}`;
-            
-            // Clear the calendar
+            const { year, month } = currentCalendarDate;
+            currentMonthElement.textContent = `${persianMonths[month - 1]} ${year}`;
             calendarDays.innerHTML = '';
-            
-            // Get the first day of the month
-            const firstDay = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
-            const lastDay = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0);
-            
-            // Adjust for RTL calendar (Saturday is 6)
-            let startDay = firstDay.getDay();
-            if (startDay === 0) startDay = 6; // Sunday becomes 6 in RTL
-            else startDay--;
-            
-            // Add empty days for the start of the month
+
+            const firstDay = persianDateToGregorian(year, month, 1);
+            const nextMonth = month === 12
+                ? persianDateToGregorian(year + 1, 1, 1)
+                : persianDateToGregorian(year, month + 1, 1);
+            const daysInMonth = Math.round((nextMonth - firstDay) / 86400000);
+            const startDay = (firstDay.getUTCDay() + 1) % 7;
+
             for (let i = 0; i < startDay; i++) {
-                const emptyDay = document.createElement('div');
-                calendarDays.appendChild(emptyDay);
+                calendarDays.appendChild(document.createElement('div'));
             }
-            
-            // Add days of the month
-            const today = new Date();
-            
-            for (let i = 1; i <= lastDay.getDate(); i++) {
+
+            const today = formatDate(getTodayGregorianDate());
+            for (let i = 1; i <= daysInMonth; i++) {
                 const dayElement = document.createElement('div');
                 dayElement.className = 'calendar-day';
                 dayElement.textContent = i;
-                
-                const dayDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), i);
-                
-                // Format the date as YYYY-MM-DD
+
+                const dayDate = persianDateToGregorian(year, month, i);
                 const formattedDate = formatDate(dayDate);
                 dayElement.dataset.date = formattedDate;
-                
-                // Disable past dates
-                if (dayDate < today && !(dayDate.getDate() === today.getDate() && 
-                                      dayDate.getMonth() === today.getMonth() && 
-                                      dayDate.getFullYear() === today.getFullYear())) {
+
+                if (formattedDate < today) {
                     dayElement.classList.add('disabled');
                 } else {
                     dayElement.addEventListener('click', () => {
                         if (!dayElement.classList.contains('disabled')) {
-                            // Remove selection from all days
                             document.querySelectorAll('.calendar-day').forEach(day => {
                                 day.classList.remove('selected');
                             });
-                            
-                            // Add selection to the clicked day
+
                             dayElement.classList.add('selected');
-                            
-                            // Update form data
                             formData.appointment_date = formattedDate;
-                            
-                            // Check availability for this doctor and date
                             checkAvailability(formData.doctor_id, formattedDate);
                         }
                     });
@@ -1030,77 +1063,120 @@
             }
         }
 
-        // Format a date as YYYY-MM-DD
+        function getPersianDate(date) {
+            const parts = persianDateFormatter.formatToParts(date);
+            return {
+                year: Number(parts.find(part => part.type === 'year').value),
+                month: Number(parts.find(part => part.type === 'month').value),
+                day: Number(parts.find(part => part.type === 'day').value)
+            };
+        }
+
+        function getTodayGregorianDate() {
+            const now = new Date();
+            return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+        }
+
+        function getTodayPersianDate() {
+            return getPersianDate(getTodayGregorianDate());
+        }
+
+        function persianDateToGregorian(year, month, day) {
+            if (month < 1 || month > 12 || day < 1 || day > 31) {
+                throw new RangeError('Invalid Persian calendar date');
+            }
+
+            const target = year * 10000 + month * 100 + day;
+            const dayLength = 86400000;
+            let low = Date.UTC(year + 621, 0, 1) / dayLength;
+            let high = Date.UTC(year + 622, 11, 31) / dayLength;
+
+            while (low <= high) {
+                const middle = Math.floor((low + high) / 2);
+                const current = getPersianDate(new Date(middle * dayLength));
+                const currentValue = current.year * 10000 + current.month * 100 + current.day;
+                if (currentValue < target) {
+                    low = middle + 1;
+                } else {
+                    high = middle - 1;
+                }
+            }
+
+            const result = new Date(low * dayLength);
+            const actual = getPersianDate(result);
+            if (actual.year !== year || actual.month !== month || actual.day !== day) {
+                throw new RangeError('Invalid Persian calendar date');
+            }
+            return result;
+        }
+
         function formatDate(date) {
-            const year = date.getFullYear();
-            const month = String(date.getMonth() + 1).padStart(2, '0');
-            const day = String(date.getDate()).padStart(2, '0');
+            const year = date.getUTCFullYear();
+            const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+            const day = String(date.getUTCDate()).padStart(2, '0');
             return `${year}-${month}-${day}`;
         }
 
-        // Navigate to previous/next month
         function navigateMonth(direction) {
-            currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + direction, 1);
+            let month = currentCalendarDate.month + direction;
+            let year = currentCalendarDate.year;
+            if (month < 1) {
+                month = 12;
+                year--;
+            } else if (month > 12) {
+                month = 1;
+                year++;
+            }
+            currentCalendarDate = { year, month };
             updateCalendar();
         }
 
         // Check availability for a doctor on a specific date
         function checkAvailability(doctorId, date) {
-            // Show loading state
+            if (availabilityController) {
+                availabilityController.abort();
+            }
+
+            const requestId = ++availabilityRequestId;
+            const controller = new AbortController();
+            availabilityController = controller;
+            const timeoutId = setTimeout(() => controller.abort(), 8000);
+            bookedTimes = [];
+            formData.appointment_time = null;
+            nextButtons[2].disabled = true;
             timeSlots.innerHTML = '<div class="col-span-3 text-center py-4"><i class="fas fa-spinner fa-spin text-2xl"></i><p class="mt-2">در حال بررسی زمان‌های موجود...</p></div>';
-            
-            // Set a timeout to handle slow connections
-            const timeoutId = setTimeout(() => {
-                // Use offline data as fallback
-                console.log("Request timed out, using offline data");
-                bookedTimes = getOfflineBookedTimes(doctorId);
-                displayTimeSlots();
-            }, 3000); // 3 second timeout
-            
-            // API call to check availability
-            fetch(`/check-availability?doctor_id=${doctorId}&date=${date}`)
-                .then(response => {
-                    clearTimeout(timeoutId);
+
+            fetch(`/check-availability?doctor_id=${encodeURIComponent(doctorId)}&date=${encodeURIComponent(date)}`, {
+                signal: controller.signal
+            })
+                .then(async response => {
+                    const data = await response.json();
                     if (!response.ok) {
-                        throw new Error(`Server responded with ${response.status}`);
+                        throw new Error(data.error || 'امکان دریافت زمان‌های نوبت وجود ندارد.');
                     }
-                    return response.json();
+                    if (!Array.isArray(data.bookedTimes)) {
+                        throw new Error('پاسخ سرور معتبر نیست.');
+                    }
+                    return data.bookedTimes;
                 })
-                .then(data => {
-                    bookedTimes = data.bookedTimes;
+                .then(times => {
+                    if (requestId !== availabilityRequestId) return;
+                    bookedTimes = times;
                     displayTimeSlots();
                 })
                 .catch(error => {
-                    clearTimeout(timeoutId);
+                    if (requestId !== availabilityRequestId) return;
                     console.error('Error checking availability:', error);
-                    // Fallback with offline data
-                    bookedTimes = getOfflineBookedTimes(doctorId);
-                    displayTimeSlots();
-                    
-                    // Show brief error notification
-                    showNotification('خطا در اتصال به سرور. از اطلاعات آفلاین استفاده می‌شود.', 'warning');
+                    bookedTimes = [];
+                    timeSlots.textContent = 'در حال حاضر امکان دریافت زمان‌های واقعی نوبت وجود ندارد. لطفاً دوباره تلاش کنید.';
+                    showNotification('زمان‌های نوبت دریافت نشد؛ برای جلوگیری از رزرو تکراری، انتخاب زمان غیرفعال است.', 'error');
+                })
+                .finally(() => {
+                    clearTimeout(timeoutId);
+                    if (availabilityController === controller) {
+                        availabilityController = null;
+                    }
                 });
-        }
-        
-        // Get offline booked times based on doctor ID
-        function getOfflineBookedTimes(doctorId) {
-            // Simulate different booked times for different doctors
-            const offlineData = {
-                1: ["09:00", "11:00", "15:00"],
-                2: ["09:30", "14:00", "16:30"],
-                3: ["10:00", "14:30", "17:00"],
-                4: ["10:30", "15:30"],
-                5: ["09:00", "10:00", "14:00"],
-                6: ["11:30", "16:00"],
-                7: ["09:30", "11:00", "14:30"],
-                8: ["10:00", "15:00"],
-                9: ["09:30", "11:30", "16:30"],
-                10: ["10:30", "14:00"],
-                11: ["09:00", "15:30"],
-                12: ["11:00", "16:00"]
-            };
-            
-            return offlineData[doctorId] || ["10:00", "14:30", "15:30"];
         }
 
         // Display available time slots
@@ -1108,21 +1184,27 @@
             timeSlots.innerHTML = '';
             
             availableTimes.forEach(time => {
-                const timeSlot = document.createElement('div');
+                const timeSlot = document.createElement('button');
+                timeSlot.type = 'button';
                 timeSlot.className = 'time-slot text-center py-3 rounded-lg border';
                 timeSlot.textContent = time;
                 
                 if (bookedTimes.includes(time)) {
                     timeSlot.classList.add('disabled');
+                    timeSlot.disabled = true;
+                    timeSlot.setAttribute('aria-label', `${time} رزرو شده`);
                 } else {
+                    timeSlot.setAttribute('aria-pressed', 'false');
                     timeSlot.addEventListener('click', () => {
                         // Remove selection from all time slots
                         document.querySelectorAll('.time-slot').forEach(slot => {
                             slot.classList.remove('selected');
+                            slot.setAttribute('aria-pressed', 'false');
                         });
                         
                         // Add selection to the clicked time slot
                         timeSlot.classList.add('selected');
+                        timeSlot.setAttribute('aria-pressed', 'true');
                         
                         // Update form data
                         formData.appointment_time = time;
@@ -1150,12 +1232,12 @@
         }
 
         // Submit the appointment
-        function submitAppointment() {
-            // Show loading state
+        async function submitAppointment() {
             submitButton.disabled = true;
             submitButton.innerHTML = '<i class="fas fa-spinner fa-spin ml-2"></i> در حال ثبت...';
-            
-            // Prepare data for submission
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 15000);
+
             const appointmentData = {
                 specialty: formData.specialty,
                 doctor_id: formData.doctor_id,
@@ -1169,41 +1251,36 @@
                 insurance_type: formData.insurance_type,
                 medical_history: formData.medical_history || ''
             };
-            
-            // Set timeout for slow connections
-            const timeoutId = setTimeout(() => {
-                console.log("Submission timed out, showing success anyway");
-                showSuccessStep();
-            }, 3000);
-            
-            // API call to submit appointment
-            fetch('/submit-appointment', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(appointmentData)
-            })
-            .then(response => {
-                clearTimeout(timeoutId);
+            let failureMessage = 'ارتباط با سرور برقرار نشد؛ ثبت نوبت تایید نشد.';
+
+            try {
+                const response = await fetch('/submit-appointment', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(appointmentData),
+                    signal: controller.signal
+                });
+                const result = await response.json();
                 if (!response.ok) {
-                    throw new Error(`Server responded with ${response.status}`);
+                    failureMessage = response.status === 409
+                        ? 'این زمان به تازگی رزرو شده است؛ لطفاً زمان دیگری انتخاب کنید.'
+                        : response.status === 400
+                            ? 'اطلاعات واردشده معتبر نیست؛ لطفاً اطلاعات و زمان را بررسی کنید.'
+                            : 'ثبت نوبت انجام نشد؛ کمی بعد دوباره تلاش کنید.';
+                    throw new Error('Appointment registration failed');
                 }
-                return response.json();
-            })
-            .then(data => {
                 showSuccessStep();
-            })
-            .catch(error => {
-                clearTimeout(timeoutId);
+            } catch (error) {
                 console.error('Error submitting appointment:', error);
-                
-                // For demo purposes, show success anyway
-                showSuccessStep();
-                
-                // Show notification about offline mode
-                showNotification('ارتباط با سرور برقرار نشد، اما نوبت شما ذخیره شده و در اولین فرصت همگام‌سازی خواهد شد.', 'info');
-            });
+                submitButton.disabled = false;
+                submitButton.innerHTML = submitButtonContent;
+                if (error.name === 'AbortError') {
+                    failureMessage = 'پاسخ سرور دریافت نشد؛ پیش از تلاش دوباره، وضعیت نوبت را بررسی کنید.';
+                }
+                showNotification(failureMessage, 'error');
+            } finally {
+                clearTimeout(timeoutId);
+            }
         }
         
         // Show success step

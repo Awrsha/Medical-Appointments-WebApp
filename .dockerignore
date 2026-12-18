@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+!.env.example
+.venv
+venv
+__pycache__
+.pytest_cache
+offline_data
+data
+V1
+appointments.mp4
+*.py[cod]

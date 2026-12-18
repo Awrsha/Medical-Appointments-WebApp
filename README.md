@@ -1,168 +1,102 @@
-<div align="center">
-  
-  # 🏥 Medical Appointment Reservation System
-  
-  [![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](https://semver.org)
-  [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-  [![Made with Flask](https://img.shields.io/badge/Made%20with-Flask-red.svg)](https://flask.palletsprojects.com/)
-  [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+# Medical Appointment Scheduler
 
-  *An intelligent healthcare appointment scheduling platform built for the modern era*
-</div>
+[![Security and tests](https://github.com/Awrsha/Medical-Appointments-WebApp/actions/workflows/security.yml/badge.svg)](https://github.com/Awrsha/Medical-Appointments-WebApp/actions/workflows/security.yml)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-<p align="center">
-  <a href="#-key-features">Features</a> •
-  <a href="#-quick-start">Quick Start</a> •
-  <a href="#-documentation">Docs</a> •
-  <a href="#-showcase">Showcase</a> •
-  <a href="#-roadmap">Roadmap</a>
-</p>
+A Persian, right-to-left appointment-booking demo built with Flask and Supabase. It includes a responsive multi-step booking flow, specialty and doctor selection, date/time selection, and a server-backed availability check.
 
-## 🌟 Key Features
+> **Important:** This repository is a demo, not a production-ready healthcare system. It does not provide user authentication, patient consent and access controls, audit trails, data-retention controls, or a compliance certification. Do not use it to collect real patient or health information until those controls have been designed, implemented, and reviewed.
 
-<div align="center">
+## Features
 
-| 🎯 Feature | 📝 Description |
-|------------|---------------|
-| 🔄 Smart Scheduling | AI-powered appointment optimization |
-| 🌐 Multi-language | Support for 10+ languages including RTL |
-| 📱 Responsive Design | Seamless experience across all devices |
-| 🔒 Secure Platform | End-to-end encryption & HIPAA compliance |
-| 📊 Analytics Dashboard | Real-time insights and reporting |
-| 🤖 Automated Reminders | SMS & Email notification system |
+- Persian RTL booking interface with Jalali calendar selection and Gregorian API dates.
+- Flask JSON endpoints for live availability and appointment creation.
+- Server-side input validation and configurable Supabase connection.
+- No simulated availability or local plaintext storage of failed patient submissions.
+- Automated dependency vulnerability scanning and weekly dependency updates.
+- Docker image runs as a non-root user behind Gunicorn.
 
-</div>
+## Requirements
 
-## 🏗️ System Architecture
+- Python 3.11 or later
+- A Supabase project with an `appointments` table
+- Docker Compose (optional)
 
-```mermaid
-graph TD
-    A[Web Interface] --> B[Authentication Layer]
-    B --> C[Application Core]
-    C --> D[Appointment Engine]
-    D --> E[Database]
-    C --> F[Notification Service]
-    F --> G[SMS Gateway]
-    F --> H[Email Service]
+## Run locally
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
 ```
 
-## 📂 Project Structure
+Set `SUPABASE_URL` and `SUPABASE_KEY` in `.env`, then run:
 
-<pre>
-📦 medical-appointment-system
-├── 🐳 docker/
-│   ├── Dockerfile
-│   └── docker-compose.yml
-├── 🎯 src/
-│   ├── 🌐 frontend/
-│   │   ├── components/
-│   │   ├── styles/
-│   │   └── assets/
-│   ├── 🔧 backend/
-│   │   ├── api/
-│   │   ├── models/
-│   │   └── services/
-│   └── 📑 templates/
-├── 🧪 tests/
-├── 📚 docs/
-└── 📝 README.md
-</pre>
-
-## ⚡ Quick Start
-
-### 🐍 Local Development
-
-```bash
-# Clone repository
-git clone https://github.com/username/medical-appointment-system.git
-
-# Setup virtual environment
-python -m venv venv
-source venv/bin/activate  # Linux/Mac
-.\venv\Scripts\activate   # Windows
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Start development server
-flask run
+```powershell
+python server.py
 ```
 
-### 🐳 Docker Deployment
+Open <http://127.0.0.1:5000>. The `/health` endpoint provides a basic process health check. Availability and booking return HTTP 503 when Supabase is not configured or unavailable; appointments are never reported as booked unless the database confirms the write.
 
-```bash
-# Build and run containers
-docker-compose up --build
+Run the test suite with:
 
-# Access application
-open http://localhost:5000
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
 ```
 
-## 💻 User Interface
+## Supabase setup
 
-<div align="center">
-  <table>
-    <tr>
-      <td align="center">
-        <img src="https://via.placeholder.com/200" alt="Dashboard"/>
-        <br>
-        <b>Modern Dashboard</b>
-      </td>
-      <td align="center">
-        <img src="https://via.placeholder.com/200" alt="Booking"/>
-        <br>
-        <b>Smart Booking</b>
-      </td>
-      <td align="center">
-        <img src="https://via.placeholder.com/200" alt="Calendar"/>
-        <br>
-        <b>Interactive Calendar</b>
-      </td>
-    </tr>
-  </table>
-</div>
+The app expects an `appointments` table with these columns: `id`, `specialty`, `doctor_id`, `appointment_date`, `appointment_time`, `patient_name`, `phone_number`, `email`, `national_id`, `gender`, `insurance_type`, and `medical_history`. Apply the migration in `supabase/migrations/` to prevent two users from booking the same doctor, date, and time. Resolve any existing duplicate slots before applying it.
 
-## 📊 Performance Metrics
+Configure Supabase Row Level Security and least-privilege policies before deployment. `SUPABASE_KEY` must be a restricted key suitable for the server's intended access policy; never place a service-role key in browser code or commit credentials. The app does not currently implement end-user authentication.
 
-<div align="center">
+## Docker
 
-| Metric | Value |
-|--------|-------|
-| Uptime | 99.9% |
-| Response Time | <100ms |
-| Concurrent Users | 10,000+ |
-| Daily Appointments | 50,000+ |
+Create `.env` from `.env.example`, configure the Supabase variables, and start the app:
 
-</div>
+```powershell
+docker compose up --build
+```
 
-## 🔒 Security Features
+The service is published on `127.0.0.1:5000`. The development server is not used in the container.
 
-- 🛡️ JWT Authentication
-- 🔐 Role-based Access Control
-- 🔍 SQL Injection Prevention
-- 📜 Audit Logging
-- 🚫 Rate Limiting
-- 🔒 HTTPS Enforcement
+## API
 
-## 🎯 Roadmap
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/specialties` | List supported specialties |
+| `GET` | `/api/doctors?specialty=cardiology` | List doctors, optionally filtered by specialty |
+| `GET` | `/check-availability?doctor_id=1&date=YYYY-MM-DD` | Return booked time slots |
+| `POST` | `/submit-appointment` | Validate and create an appointment |
+| `GET` | `/health` | Process health check |
 
-- [x] Core appointment booking system
-- [ ] Multi-language support
-- [ ] SMS notifications
-- [ ] Video consultations
-- [ ] AI-powered health predictions
-- [ ] Blockchain integration
+`POST /submit-appointment` accepts a JSON object with `specialty`, `doctor_id`, `appointment_date`, `appointment_time`, `patient_name`, `phone_number`, `email`, `national_id`, `gender`, and `insurance_type`. `medical_history` is optional. Invalid input returns HTTP 400, an unavailable backend returns HTTP 503, and a database uniqueness conflict returns HTTP 409.
 
-## 🤝 Contributing
+## Security and dependency maintenance
 
-We welcome contributions! See our [Contributing Guidelines](CONTRIBUTING.md) for more information.
+Dependabot checks Python and GitHub Actions dependencies weekly. The security workflow runs `pip-audit` on dependency changes and on a weekly schedule. Review and merge update pull requests promptly; automated updates do not replace security review or production configuration.
 
-## 📄 License
+If a credential was ever committed, rotate or revoke it at its provider immediately. Removing a file from the current revision does not erase it from Git history; follow the repository's secret-incident process before rewriting shared history.
 
-This project is licensed under the Apache-2.0 license License. See [LICENSE](LICENSE) for details.
+## Project layout
 
-## 🙏 Acknowledgments
+```text
+.
+├── server.py
+├── templates/reserve.html
+├── requirements.txt
+├── requirements-dev.txt
+├── supabase/migrations/
+├── tests/
+├── Dockerfile
+└── docker-compose.yaml
+```
 
-- Medical professionals for domain expertise
-- Open source community
-- Beta testers and early adopters
+`V1/` contains the older SQLite implementation and is not used by the current Flask application.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).
