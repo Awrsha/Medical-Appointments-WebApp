@@ -4,6 +4,6 @@ Jinja2==3.1.6
 itsdangerous==2.2.0
 click==8.4.2
 MarkupSafe==3.0.3
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 supabase==2.34.3
 gunicorn==27.0.1
